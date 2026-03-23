@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# PyCharm
+.idea/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Machine Learning / TensorFlow
+*.h5
+*.ckpt.*
+*.pb
+logs/
+.tensorboard/
+
+# Data folders (keep CSVs which are small)
+Train/
+Test/
+Meta/
+
+# Lock files
+*.lock
+.~lock.*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment
+traffic_env/
+venv/
+.env
+
+# Model outputs (regeneratable)
+model_weights.h5
+trained_model.h5
