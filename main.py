@@ -6,8 +6,12 @@ This script orchestrates the complete traffic sign classification pipeline:
 1. Load training and test data from CSV files
 2. Preprocess images
 3. Build and train CNN model
-4. Evaluate on test data
-5. Make predictions
+4. Train LeNet-5 model
+5. Train SVM model
+6. Evaluate all models on test data
+7. Make predictions
+8. Compare models
+9. Analysis with F1-Score and Confusion Matrix
 
 Usage:
     python main.py
@@ -21,12 +25,97 @@ import os
 import sys
 import numpy as np
 import pandas as pd
+from sklearn.metrics import f1_score, confusion_matrix, classification_report
+import matplotlib.pyplot as plt
+import seaborn as sns
 
 # Import our modules
 from src import data_loader
 from src import preprocess
 from src import model as model_module
 from src import train as train_module
+
+
+def plot_confusion_matrix(y_true, y_pred, class_names, title='Confusion Matrix'):
+    """
+    Plot confusion matrix
+    
+    Args:
+        y_true: True labels
+        y_pred: Predicted labels
+        class_names: List of class names
+        title: Plot title
+    """
+    cm = confusion_matrix(y_true, y_pred)
+    
+    plt.figure(figsize=(20, 16))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', 
+                xticklabels=class_names, yticklabels=class_names)
+    plt.title(title)
+    plt.ylabel('True Label')
+    plt.xlabel('Predicted Label')
+    plt.tight_layout()
+    plt.savefig(f'{title.replace(" ", "_").lower()}.png')
+    plt.close()
+    print(f"Confusion matrix saved as {title.replace(' ', '_').lower()}.png")
+
+
+def evaluate_model_detailed(model, X_test, y_test, model_name, class_names, use_svm=False, svm_dict=None):
+    """
+    Evaluate model with detailed metrics
+    
+    Args:
+        model: Keras model or None for SVM
+        X_test: Test images
+        y_test: True labels
+        model_name: Name of the model
+        class_names: List of class names
+        use_svm: Whether to use SVM for prediction
+        svm_dict: SVM model dictionary
+        
+    Returns:
+        Dictionary with metrics
+    """
+    print(f"\n{'='*50}")
+    print(f"Evaluating {model_name}")
+    print('='*50)
+    
+    if use_svm and svm_dict is not None:
+        # Get predictions from SVM
+        y_pred = model_module.predict_svm(svm_dict, X_test)
+        accuracy = np.mean(y_pred == y_test)
+        f1 = f1_score(y_test, y_pred, average='weighted')
+        
+        print(f"{model_name} Accuracy: {accuracy:.4f}")
+        print(f"{model_name} F1-Score (weighted): {f1:.4f}")
+        
+        # Plot confusion matrix
+        plot_confusion_matrix(y_test, y_pred, class_names, 
+                            title=f'{model_name.replace(" ", "_")}_Confusion_Matrix')
+        
+        return {'accuracy': accuracy, 'f1_score': f1, 'predictions': y_pred}
+    else:
+        # Get predictions from Keras model
+        predictions = train_module.predict(model, X_test, verbose=0)
+        y_pred = train_module.get_predictions_classes(predictions)
+        
+        # Convert y_test from one-hot if needed
+        if len(y_test.shape) > 1:
+            y_true = np.argmax(y_test, axis=1)
+        else:
+            y_true = y_test
+        
+        accuracy = np.mean(y_pred == y_true)
+        f1 = f1_score(y_true, y_pred, average='weighted')
+        
+        print(f"{model_name} Accuracy: {accuracy:.4f}")
+        print(f"{model_name} F1-Score (weighted): {f1:.4f}")
+        
+        # Plot confusion matrix
+        plot_confusion_matrix(y_true, y_pred, class_names,
+                            title=f'{model_name.replace(" ", "_")}_Confusion_Matrix')
+        
+        return {'accuracy': accuracy, 'f1_score': f1, 'predictions': y_pred}
 
 
 def main():
@@ -53,6 +142,10 @@ def main():
     print(f"Test data shape: {test_images.shape}")
     print(f"Number of classes: {len(np.unique(train_labels))}")
     
+    # Get class names
+    class_names = data_loader.get_class_names()
+    num_classes = len(class_names)
+    
     # ============================================================
     # Step 2: Preprocess Data
     # ============================================================
@@ -73,7 +166,6 @@ def main():
     )
     
     # Convert labels to categorical (one-hot encoding)
-    num_classes = len(np.unique(train_labels))
     train_labels_cat = model_module.convert_labels_to_categorical(
         train_labels, 
         num_classes=num_classes
@@ -97,9 +189,9 @@ def main():
     )
     
     # ============================================================
-    # Step 4: Build Model
+    # Step 4: Build and Train Main CNN Model
     # ============================================================
-    print("\n[Step 4] Building model...")
+    print("\n[Step 4] Building and training Main CNN model...")
     
     # Get the input shape
     input_shape = (
@@ -114,11 +206,6 @@ def main():
         num_classes=num_classes
     )
     
-    # ============================================================
-    # Step 5: Train Model
-    # ============================================================
-    print("\n[Step 5] Training model...")
-    
     # Train the model
     history = train_module.train_model(
         cnn_model,
@@ -132,55 +219,142 @@ def main():
     # Print training history
     train_module.print_training_history(history)
     
-    # ============================================================
-    # Step 6: Evaluate on Test Data
-    # ============================================================
-    print("\n[Step 6] Evaluating on test data...")
+    # Save CNN model
+    model_module.save_model(cnn_model, 'traffic_sign_model.h5')
     
-    # Preprocess test labels if available
+    # ============================================================
+    # Step 5: Build and Train LeNet-5 Model
+    # ============================================================
+    print("\n[Step 5] Building and training LeNet-5 model...")
+    
+    # Build LeNet-5
+    lenet5_model = model_module.get_lenet5(
+        input_shape=input_shape,
+        num_classes=num_classes
+    )
+    
+    # Train LeNet-5
+    history_lenet5 = train_module.train_model(
+        lenet5_model,
+        X_train, y_train,
+        X_val, y_val,
+        epochs=10,
+        batch_size=32,
+        verbose=1
+    )
+    
+    # Save LeNet-5 model
+    model_module.save_model(lenet5_model, 'lenet5_model.h5')
+    
+    # ============================================================
+    # Step 6: Build and Train SVM Model
+    # ============================================================
+    print("\n[Step 6] Building and training SVM model...")
+    
+    # Use a subset for SVM training (SVM is slow on large datasets)
+    # Use 10000 samples for faster training
+    sample_size = min(10000, len(train_images_processed))
+    indices = np.random.choice(len(train_images_processed), sample_size, replace=False)
+    X_train_svm = train_images_processed[indices]
+    y_train_svm = train_labels[indices]  # Use original labels for SVM
+    
+    # Build SVM
+    svm_dict = model_module.build_svm_model(num_classes=num_classes)
+    
+    # Train SVM
+    svm_dict = model_module.train_svm(svm_dict, X_train_svm, y_train_svm)
+    
+    # ============================================================
+    # Step 7: Evaluate All Models
+    # ============================================================
+    print("\n[Step 7] Evaluating all models on test data...")
+    
+    # Prepare test labels
     if test_labels is not None:
         test_labels_cat = model_module.convert_labels_to_categorical(
             test_labels, 
             num_classes=num_classes
         )
-        
-        # Evaluate
-        results = train_module.evaluate_model(
-            cnn_model,
-            test_images_processed,
-            test_labels_cat,
-            verbose=1
-        )
+    
+    # Evaluate CNN
+    cnn_results = evaluate_model_detailed(
+        cnn_model, test_images_processed, test_labels,
+        "CNN", class_names
+    )
+    
+    # Evaluate LeNet-5
+    lenet5_results = evaluate_model_detailed(
+        lenet5_model, test_images_processed, test_labels,
+        "LeNet-5", class_names
+    )
+    
+    # Evaluate SVM
+    svm_results = evaluate_model_detailed(
+        None, test_images_processed, test_labels,
+        "SVM", class_names, use_svm=True, svm_dict=svm_dict
+    )
     
     # ============================================================
-    # Step 7: Save Model
+    # Step 8: Compare Models
     # ============================================================
-    print("\n[Step 7] Saving model...")
+    print("\n[Step 8] Comparing models...")
     
-    model_module.save_model(cnn_model, 'traffic_sign_model.h5')
+    print("\n" + "="*60)
+    print("MODEL COMPARISON")
+    print("="*60)
+    print(f"{'Model':<15} {'Accuracy':<15} {'F1-Score':<15}")
+    print("-"*60)
+    print(f"{'CNN':<15} {cnn_results['accuracy']:<15.4f} {cnn_results['f1_score']:<15.4f}")
+    print(f"{'LeNet-5':<15} {lenet5_results['accuracy']:<15.4f} {lenet5_results['f1_score']:<15.4f}")
+    print(f"{'SVM':<15} {svm_results['accuracy']:<15.4f} {svm_results['f1_score']:<15.4f}")
+    print("="*60)
+    
+    # Determine best model
+    best_model = "CNN"
+    best_accuracy = cnn_results['accuracy']
+    if lenet5_results['accuracy'] > best_accuracy:
+        best_model = "LeNet-5"
+        best_accuracy = lenet5_results['accuracy']
+    if svm_results['accuracy'] > best_accuracy:
+        best_model = "SVM"
+        best_accuracy = svm_results['accuracy']
+    
+    print(f"\nBest performing model: {best_model} with accuracy: {best_accuracy:.4f}")
     
     # ============================================================
-    # Step 8: Make Predictions (Optional)
+    # Step 9: Analysis (F1-Score & Confusion Matrix)
     # ============================================================
-    print("\n[Step 8] Making predictions on test data...")
+    print("\n[Step 9] Analysis...")
     
-    # Get predictions
+    # Use the best model for detailed analysis (CNN by default)
+    print("\nDetailed Analysis for CNN Model:")
+    print("-" * 40)
+    
+    # Get predictions from CNN
     predictions = train_module.predict(cnn_model, test_images_processed, verbose=0)
+    y_pred = train_module.get_predictions_classes(predictions)
+    y_true = test_labels
     
-    # Get predicted classes
-    predicted_classes = train_module.get_predictions_classes(predictions)
+    # Classification report
+    print("\nClassification Report:")
+    print(classification_report(y_true, y_pred, target_names=class_names))
     
-    print(f"Made {len(predicted_classes)} predictions")
+    # Per-class F1-Score analysis
+    f1_per_class = f1_score(y_true, y_pred, average=None)
     
-    # Show some predictions
-    if test_labels is not None:
-        print("\nSample Predictions:")
-        print("-" * 40)
-        for i in range(min(10, len(predicted_classes))):
-            true_label = test_labels[i]
-            pred_label = predicted_classes[i]
-            correct = "✓" if true_label == pred_label else "✗"
-            print(f"Image {i}: True={true_label}, Predicted={pred_label} {correct}")
+    # Find best and worst performing classes
+    best_class_idx = np.argmax(f1_per_class)
+    worst_class_idx = np.argmin(f1_per_class)
+    
+    print(f"\nBest performing class: {class_names[best_class_idx]} (F1: {f1_per_class[best_class_idx]:.4f})")
+    print(f"Worst performing class: {class_names[worst_class_idx]} (F1: {f1_per_class[worst_class_idx]:.4f})")
+    
+    # Show classes with F1 < 0.5
+    low_f1_classes = [(class_names[i], f1_per_class[i]) for i in range(len(f1_per_class)) if f1_per_class[i] < 0.5]
+    if low_f1_classes:
+        print("\nClasses with F1-Score < 0.5:")
+        for name, score in low_f1_classes:
+            print(f"  - {name}: {score:.4f}")
     
     print("\n" + "=" * 60)
     print("Pipeline completed successfully!")

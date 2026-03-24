@@ -41,3 +41,6 @@ venv/
 # Model outputs (regeneratable)
 model_weights.h5
 trained_model.h5
+
+# confudion matrix images
+*.png
