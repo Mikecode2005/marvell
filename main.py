@@ -23,17 +23,95 @@ Requirements:
 
 import os
 import sys
+import logging
 import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score, confusion_matrix, classification_report
 import matplotlib.pyplot as plt
 import seaborn as sns
+from datetime import datetime
 
 # Import our modules
 from src import data_loader
 from src import preprocess
 from src import model as model_module
 from src import train as train_module
+
+
+# ============================================================
+# LOGGING SETUP - Logs to both terminal and file
+# ============================================================
+def setup_logging():
+    """
+    Setup logging to show on terminal and save to log file
+    """
+    # Create logs directory if it doesn't exist
+    if not os.path.exists('logs'):
+        os.makedirs('logs')
+    
+    # Generate log filename with timestamp
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    log_filename = f'logs/training_{timestamp}.log'
+    
+    # Create logger
+    logger = logging.getLogger()
+    logger.setLevel(logging.INFO)
+    
+    # Clear any existing handlers
+    logger.handlers.clear()
+    
+    # Formatter
+    formatter = logging.Formatter('%(message)s')
+    
+    # File handler (saves to log file)
+    file_handler = logging.FileHandler(log_filename, mode='w')
+    file_handler.setLevel(logging.INFO)
+    file_handler.setFormatter(formatter)
+    
+    # Stream handler (shows on terminal)
+    stream_handler = logging.StreamHandler(sys.stdout)
+    stream_handler.setLevel(logging.INFO)
+    stream_handler.setFormatter(formatter)
+    
+    # Add both handlers
+    logger.addHandler(file_handler)
+    logger.addHandler(stream_handler)
+    
+    return log_filename
+
+
+def log_info(message):
+    """Log message to both terminal and file"""
+    logging.info(message)
+
+
+def log_error(message):
+    """Log error to both terminal and file"""
+    logging.error(message)
+
+
+# ============================================================
+# CUSTOM PRINT FUNCTION
+# ============================================================
+class LogWriter:
+    """Class to replace print() with dual output (terminal + log file)"""
+    
+    def __init__(self, *handlers):
+        self.handlers = handlers
+    
+    def write(self, text):
+        if text.strip():  # Don't log empty lines
+            for handler in self.handlers:
+                handler(text)
+    
+    def flush(self):
+        for handler in self.handlers:
+            handler.flush()
+
+
+# Setup dual output
+original_stdout = sys.stdout
+log_filename = setup_logging()
 
 
 def plot_confusion_matrix(y_true, y_pred, class_names, title='Confusion Matrix'):
@@ -57,7 +135,7 @@ def plot_confusion_matrix(y_true, y_pred, class_names, title='Confusion Matrix')
     plt.tight_layout()
     plt.savefig(f'{title.replace(" ", "_").lower()}.png')
     plt.close()
-    print(f"Confusion matrix saved as {title.replace(' ', '_').lower()}.png")
+    log_info(f"Confusion matrix saved as {title.replace(' ', '_').lower()}.png")
 
 
 def evaluate_model_detailed(model, X_test, y_test, model_name, class_names, use_svm=False, svm_dict=None):
@@ -76,9 +154,9 @@ def evaluate_model_detailed(model, X_test, y_test, model_name, class_names, use_
     Returns:
         Dictionary with metrics
     """
-    print(f"\n{'='*50}")
-    print(f"Evaluating {model_name}")
-    print('='*50)
+    log_info(f"\n{'='*50}")
+    log_info(f"Evaluating {model_name}")
+    log_info('='*50)
     
     if use_svm and svm_dict is not None:
         # Get predictions from SVM
@@ -86,8 +164,8 @@ def evaluate_model_detailed(model, X_test, y_test, model_name, class_names, use_
         accuracy = np.mean(y_pred == y_test)
         f1 = f1_score(y_test, y_pred, average='weighted')
         
-        print(f"{model_name} Accuracy: {accuracy:.4f}")
-        print(f"{model_name} F1-Score (weighted): {f1:.4f}")
+        log_info(f"{model_name} Accuracy: {accuracy:.4f}")
+        log_info(f"{model_name} F1-Score (weighted): {f1:.4f}")
         
         # Plot confusion matrix
         plot_confusion_matrix(y_test, y_pred, class_names, 
@@ -108,8 +186,8 @@ def evaluate_model_detailed(model, X_test, y_test, model_name, class_names, use_
         accuracy = np.mean(y_pred == y_true)
         f1 = f1_score(y_true, y_pred, average='weighted')
         
-        print(f"{model_name} Accuracy: {accuracy:.4f}")
-        print(f"{model_name} F1-Score (weighted): {f1:.4f}")
+        log_info(f"{model_name} Accuracy: {accuracy:.4f}")
+        log_info(f"{model_name} F1-Score (weighted): {f1:.4f}")
         
         # Plot confusion matrix
         plot_confusion_matrix(y_true, y_pred, class_names,
@@ -122,14 +200,15 @@ def main():
     """
     Main function that runs the complete pipeline
     """
-    print("=" * 60)
-    print("Traffic Sign Classification Pipeline")
-    print("=" * 60)
+    log_info("=" * 60)
+    log_info("Traffic Sign Classification Pipeline")
+    log_info("=" * 60)
+    log_info(f"Log file saved to: {log_filename}")
     
     # ============================================================
     # Step 1: Load Data
     # ============================================================
-    print("\n[Step 1] Loading data...")
+    log_info("\n[Step 1] Loading data...")
     
     # Load training data
     train_images, train_labels = data_loader.load_train_data("Train.csv")
@@ -137,10 +216,10 @@ def main():
     # Load test data
     test_images, test_labels = data_loader.load_test_data("Test.csv")
     
-    print(f"\nTraining data shape: {train_images.shape}")
-    print(f"Training labels shape: {train_labels.shape}")
-    print(f"Test data shape: {test_images.shape}")
-    print(f"Number of classes: {len(np.unique(train_labels))}")
+    log_info(f"\nTraining data shape: {train_images.shape}")
+    log_info(f"Training labels shape: {train_labels.shape}")
+    log_info(f"Test data shape: {test_images.shape}")
+    log_info(f"Number of classes: {len(np.unique(train_labels))}")
     
     # Get class names
     class_names = data_loader.get_class_names()
@@ -149,7 +228,7 @@ def main():
     # ============================================================
     # Step 2: Preprocess Data
     # ============================================================
-    print("\n[Step 2] Preprocessing data...")
+    log_info("\n[Step 2] Preprocessing data...")
     
     # Preprocess training images
     train_images_processed = preprocess.preprocess_images(
@@ -171,14 +250,14 @@ def main():
         num_classes=num_classes
     )
     
-    print(f"Processed training images shape: {train_images_processed.shape}")
-    print(f"Processed test images shape: {test_images_processed.shape}")
-    print(f"Categorical labels shape: {train_labels_cat.shape}")
+    log_info(f"Processed training images shape: {train_images_processed.shape}")
+    log_info(f"Processed test images shape: {test_images_processed.shape}")
+    log_info(f"Categorical labels shape: {train_labels_cat.shape}")
     
     # ============================================================
     # Step 3: Split Data for Training/Validation
     # ============================================================
-    print("\n[Step 3] Splitting data...")
+    log_info("\n[Step 3] Splitting data...")
     
     # Split training data into train and validation sets
     X_train, X_val, y_train, y_val = train_module.split_data(
@@ -191,7 +270,7 @@ def main():
     # ============================================================
     # Step 4: Build and Train Main CNN Model
     # ============================================================
-    print("\n[Step 4] Building and training Main CNN model...")
+    log_info("\n[Step 4] Building and training Main CNN model...")
     
     # Get the input shape
     input_shape = (
@@ -225,7 +304,7 @@ def main():
     # ============================================================
     # Step 5: Build and Train LeNet-5 Model
     # ============================================================
-    print("\n[Step 5] Building and training LeNet-5 model...")
+    log_info("\n[Step 5] Building and training LeNet-5 model...")
     
     # Build LeNet-5
     lenet5_model = model_module.get_lenet5(
@@ -249,7 +328,7 @@ def main():
     # ============================================================
     # Step 6: Build and Train SVM Model
     # ============================================================
-    print("\n[Step 6] Building and training SVM model...")
+    log_info("\n[Step 6] Building and training SVM model...")
     
     # Use a subset for SVM training (SVM is slow on large datasets)
     # Use 10000 samples for faster training
@@ -267,7 +346,7 @@ def main():
     # ============================================================
     # Step 7: Evaluate All Models
     # ============================================================
-    print("\n[Step 7] Evaluating all models on test data...")
+    log_info("\n[Step 7] Evaluating all models on test data...")
     
     # Prepare test labels
     if test_labels is not None:
@@ -297,17 +376,17 @@ def main():
     # ============================================================
     # Step 8: Compare Models
     # ============================================================
-    print("\n[Step 8] Comparing models...")
+    log_info("\n[Step 8] Comparing models...")
     
-    print("\n" + "="*60)
-    print("MODEL COMPARISON")
-    print("="*60)
-    print(f"{'Model':<15} {'Accuracy':<15} {'F1-Score':<15}")
-    print("-"*60)
-    print(f"{'CNN':<15} {cnn_results['accuracy']:<15.4f} {cnn_results['f1_score']:<15.4f}")
-    print(f"{'LeNet-5':<15} {lenet5_results['accuracy']:<15.4f} {lenet5_results['f1_score']:<15.4f}")
-    print(f"{'SVM':<15} {svm_results['accuracy']:<15.4f} {svm_results['f1_score']:<15.4f}")
-    print("="*60)
+    log_info("\n" + "="*60)
+    log_info("MODEL COMPARISON")
+    log_info("="*60)
+    log_info(f"{'Model':<15} {'Accuracy':<15} {'F1-Score':<15}")
+    log_info("-"*60)
+    log_info(f"{'CNN':<15} {cnn_results['accuracy']:<15.4f} {cnn_results['f1_score']:<15.4f}")
+    log_info(f"{'LeNet-5':<15} {lenet5_results['accuracy']:<15.4f} {lenet5_results['f1_score']:<15.4f}")
+    log_info(f"{'SVM':<15} {svm_results['accuracy']:<15.4f} {svm_results['f1_score']:<15.4f}")
+    log_info("="*60)
     
     # Determine best model
     best_model = "CNN"
@@ -319,16 +398,16 @@ def main():
         best_model = "SVM"
         best_accuracy = svm_results['accuracy']
     
-    print(f"\nBest performing model: {best_model} with accuracy: {best_accuracy:.4f}")
+    log_info(f"\nBest performing model: {best_model} with accuracy: {best_accuracy:.4f}")
     
     # ============================================================
     # Step 9: Analysis (F1-Score & Confusion Matrix)
     # ============================================================
-    print("\n[Step 9] Analysis...")
+    log_info("\n[Step 9] Analysis...")
     
     # Use the best model for detailed analysis (CNN by default)
-    print("\nDetailed Analysis for CNN Model:")
-    print("-" * 40)
+    log_info("\nDetailed Analysis for CNN Model:")
+    log_info("-" * 40)
     
     # Get predictions from CNN
     predictions = train_module.predict(cnn_model, test_images_processed, verbose=0)
@@ -336,8 +415,8 @@ def main():
     y_true = test_labels
     
     # Classification report
-    print("\nClassification Report:")
-    print(classification_report(y_true, y_pred, target_names=class_names))
+    log_info("\nClassification Report:")
+    log_info(classification_report(y_true, y_pred, target_names=class_names))
     
     # Per-class F1-Score analysis
     f1_per_class = f1_score(y_true, y_pred, average=None)
@@ -346,19 +425,20 @@ def main():
     best_class_idx = np.argmax(f1_per_class)
     worst_class_idx = np.argmin(f1_per_class)
     
-    print(f"\nBest performing class: {class_names[best_class_idx]} (F1: {f1_per_class[best_class_idx]:.4f})")
-    print(f"Worst performing class: {class_names[worst_class_idx]} (F1: {f1_per_class[worst_class_idx]:.4f})")
+    log_info(f"\nBest performing class: {class_names[best_class_idx]} (F1: {f1_per_class[best_class_idx]:.4f})")
+    log_info(f"Worst performing class: {class_names[worst_class_idx]} (F1: {f1_per_class[worst_class_idx]:.4f})")
     
     # Show classes with F1 < 0.5
     low_f1_classes = [(class_names[i], f1_per_class[i]) for i in range(len(f1_per_class)) if f1_per_class[i] < 0.5]
     if low_f1_classes:
-        print("\nClasses with F1-Score < 0.5:")
+        log_info("\nClasses with F1-Score < 0.5:")
         for name, score in low_f1_classes:
-            print(f"  - {name}: {score:.4f}")
+            log_info(f"  - {name}: {score:.4f}")
     
-    print("\n" + "=" * 60)
-    print("Pipeline completed successfully!")
-    print("=" * 60)
+    log_info("\n" + "=" * 60)
+    log_info("Pipeline completed successfully!")
+    log_info(f"Log file saved to: {log_filename}")
+    log_info("=" * 60)
 
 
 if __name__ == "__main__":
@@ -366,7 +446,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        print(f"\nError occurred: {e}")
+        log_error(f"\nError occurred: {e}")
         import traceback
         traceback.print_exc()
         sys.exit(1)
